@@ -18,6 +18,8 @@ import (
 type Engine interface {
 	Limits(ctx context.Context) (ulnivo.Limits, error)
 	ListFiles(ctx context.Context, opts ulnivo.ListOptions) ([]ulnivo.File, error)
+	ListFolders(ctx context.Context, opts ulnivo.ListFoldersOptions) ([]ulnivo.Folder, error)
+	ResolveFolder(ctx context.Context, names []string, opts ulnivo.FolderPathOptions) (ulnivo.FolderPath, error)
 	Upload(ctx context.Context, src io.ReaderAt, size int64, opts ulnivo.UploadOptions) (ulnivo.File, error)
 	DownloadToFolder(ctx context.Context, fileID, dir string, opts ulnivo.FolderDownloadOptions) (string, ulnivo.File, error)
 	Close()
@@ -69,6 +71,7 @@ func Run(ctx context.Context, args []string, d Deps) int {
 		{"config", nil, "show where the settings come from (never the token)", (*app).showConfig},
 		{"limits", nil, "show what the server currently allows this token", (*app).limits},
 		{"ls", []string{"list"}, "list files with their decrypted names", (*app).ls},
+		{"folders", nil, "list folders with their decrypted names", (*app).folders},
 		{"upload", []string{"put"}, "encrypt and upload a file", (*app).upload},
 		{"get", []string{"download"}, "download a file, or every file of a folder, with resume", (*app).get},
 	}

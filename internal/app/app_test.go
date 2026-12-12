@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,6 +27,12 @@ type fakeEngine struct {
 	data     map[string]string // file id -> content to "download"
 	failID   string
 	closed   bool
+
+	folderList    map[string][]ulnivo.Folder // by parent id
+	listedFolders []string
+	resolved      []resolveCall
+	resolveErr    error
+	created       []string
 }
 
 type uploadCall struct {
@@ -83,7 +90,7 @@ type harness struct {
 }
 
 func newHarness(t *testing.T) *harness {
-	h := &harness{t: t, eng: &fakeEngine{files: map[string][]ulnivo.File{}, data: map[string]string{}}}
+	h := &harness{t: t, eng: &fakeEngine{files: map[string][]ulnivo.File{}, data: map[string]string{}, folderList: map[string][]ulnivo.Folder{}}}
 	h.env = map[string]string{"ULNIVO_CONFIG_DIR": filepath.Join(t.TempDir(), "cfg")}
 	return h
 }
@@ -424,5 +431,148 @@ func TestOptionsMayFollowArguments(t *testing.T) {
 	rest, err := parseFlags(fs, []string{"one", "-o", "dir", "two"})
 	if err != nil || *o != "dir" || len(rest) != 2 || rest[0] != "one" || rest[1] != "two" {
 		t.Fatalf("o=%q rest=%v err=%v", *o, rest, err)
+	}
+}
+
+// folder tests
+
+func (f *fakeEngine) ListFolders(_ context.Context, o ulnivo.ListFoldersOptions) ([]ulnivo.Folder, error) {
+	f.listedFolders = append(f.listedFolders, o.ParentID)
+	return f.folderList[o.ParentID], nil
+}
+
+func (f *fakeEngine) ResolveFolder(_ context.Context, names []string, o ulnivo.FolderPathOptions) (ulnivo.FolderPath, error) {
+	f.resolved = append(f.resolved, resolveCall{names: names, create: o.Create})
+	if f.resolveErr != nil {
+		return ulnivo.FolderPath{}, f.resolveErr
+	}
+	return ulnivo.FolderPath{ID: "folder-" + strings.Join(names, "-"), Created: f.created}, nil
+}
+
+type resolveCall struct {
+	names  []string
+	create bool
+}
+
+func TestUploadIntoFolderPathCreatesIt(t *testing.T) {
+	h := newHarness(t)
+	h.signedIn()
+	h.eng.created = []string{"desktop"}
+	path := filepath.Join(t.TempDir(), "app.zip")
+	if err := os.WriteFile(path, []byte("zip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := h.run("upload", path, "--folder-path", " releases / desktop /"); code != exitOK {
+		t.Fatal(h.errOut.String())
+	}
+	call := h.eng.resolved[0]
+	if len(call.names) != 2 || call.names[0] != "releases" || call.names[1] != "desktop" || !call.create {
+		t.Fatalf("resolve call %+v", call)
+	}
+	if got := h.eng.uploaded[0].opts.FolderID; got != "folder-releases-desktop" {
+		t.Errorf("uploaded into %q", got)
+	}
+	if !strings.Contains(h.errOut.String(), "Created folder(s): desktop") {
+		t.Errorf("creation not reported: %q", h.errOut.String())
+	}
+}
+
+func TestFolderPathProblemsAreExplained(t *testing.T) {
+	h := newHarness(t)
+	h.signedIn()
+	path := filepath.Join(t.TempDir(), "app.zip")
+	if err := os.WriteFile(path, []byte("zip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.eng.resolveErr = fmt.Errorf("%w: %q: %w", ulnivo.ErrMissingScope, "x", errors.New("server said no"))
+	if code := h.run("upload", path, "--folder-path", "releases"); code != exitError ||
+		!strings.Contains(h.errOut.String(), "folder scope") || !strings.Contains(h.errOut.String(), `"releases"`) {
+		t.Errorf("missing scope: exit %d, %q", code, h.errOut.String())
+	}
+	if len(h.eng.uploaded) != 0 {
+		t.Error("uploaded although the folder could not be used")
+	}
+	h.eng.resolveErr = fmt.Errorf("%w: %q", ulnivo.ErrFolderNotFound, "releases")
+	if code := h.run("ls", "--folder-path", "releases"); code != exitError || !strings.Contains(h.errOut.String(), "does not exist") {
+		t.Errorf("not found: exit %d, %q", code, h.errOut.String())
+	}
+	if h.eng.resolved[len(h.eng.resolved)-1].create {
+		t.Error("ls must not create folders")
+	}
+	for _, args := range [][]string{
+		{"upload", path, "--folder", "id", "--folder-path", "a"},
+		{"upload", path, "--folder-path", "a//b"},
+		{"upload", path, "--folder-path", "../b"},
+		{"get", "--folder-path", "/"},
+	} {
+		if code := h.run(args...); code != exitUsage {
+			t.Errorf("%v: exit %d, %q", args, code, h.errOut.String())
+		}
+	}
+}
+
+func TestLsAndGetByFolderPath(t *testing.T) {
+	h := newHarness(t)
+	h.signedIn()
+	h.eng.files["folder-releases"] = []ulnivo.File{{ID: "a", Name: "a.txt", Size: 3}}
+	h.eng.data["a"] = "aaa"
+	if code := h.run("ls", "--folder-path", "releases"); code != exitOK || !strings.Contains(h.out.String(), "a.txt") {
+		t.Fatalf("ls: exit %d, %q %q", code, h.out.String(), h.errOut.String())
+	}
+	dir := t.TempDir()
+	if code := h.run("get", "--folder-path", "releases", "-o", dir); code != exitOK {
+		t.Fatal(h.errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
+		t.Error("file of the folder not saved")
+	}
+	if code := h.run("get", "some-id", "--folder-path", "releases"); code != exitUsage {
+		t.Errorf("id and folder: exit %d", code)
+	}
+}
+
+func TestFoldersCommand(t *testing.T) {
+	h := newHarness(t)
+	h.signedIn()
+	h.eng.folderList[ulnivo.RootFolder] = []ulnivo.Folder{{ID: "f1", Name: "releases"}, {ID: "f2", Name: "bad\x1b[2Jname"}, {ID: "f3", Err: errors.New("file is damaged")}}
+	h.eng.folderList[""] = append(h.eng.folderList[ulnivo.RootFolder], ulnivo.Folder{ID: "f4", ParentID: "f1", Name: "desktop"})
+	if code := h.run("folders"); code != exitOK {
+		t.Fatal(h.errOut.String())
+	}
+	out := h.out.String()
+	if strings.ContainsRune(out, 0x1b) || !strings.Contains(out, "releases") || !strings.Contains(out, "cannot be opened") {
+		t.Errorf("output:\n%s", out)
+	}
+	if h.eng.listedFolders[0] != ulnivo.RootFolder {
+		t.Errorf("default parent %q", h.eng.listedFolders[0])
+	}
+	h.run("folders", "--all")
+	if got := h.eng.listedFolders[1]; got != "" || !strings.Contains(h.out.String(), "desktop") {
+		t.Errorf("--all: parent %q, out %q", got, h.out.String())
+	}
+	h.run("folders", "--parent", "f1")
+	if got := h.eng.listedFolders[2]; got != "f1" {
+		t.Errorf("--parent: %q", got)
+	}
+	h.run("folders", "--parent-path", "releases")
+	if got := h.eng.listedFolders[3]; got != "folder-releases" {
+		t.Errorf("--parent-path: %q", got)
+	}
+	if code := h.run("folders", "--all", "--parent", "f1"); code != exitUsage {
+		t.Errorf("--all with --parent: exit %d", code)
+	}
+}
+
+func TestParseFolderPath(t *testing.T) {
+	for in, want := range map[string]string{"a": "a", "/a/b/": "a,b", " a b / c ": "a b,c"} {
+		got, err := parseFolderPath(in)
+		if err != nil || strings.Join(got, ",") != want {
+			t.Errorf("%q: %v, %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"", "/", "a//b", "a/./b", "a/..", " / "} {
+		if _, err := parseFolderPath(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

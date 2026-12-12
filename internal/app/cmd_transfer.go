@@ -14,15 +14,18 @@ import (
 
 // upload encrypts and uploads one local file.
 func (a *app) upload(ctx context.Context, args []string) error {
-	fs := a.newFlags("upload", "<file> [--name <stored name>] [--folder <folder id>]")
+	fs := a.newFlags("upload", "<file> [--name <stored name>] [--folder <id> | --folder-path <a/b>]")
 	name := fs.String("name", "", "name stored with the file (default: the local file name)")
-	folder := fs.String("folder", "", "folder id to upload into (default: top level)")
+	where := addFolderFlags(fs, "folder id to upload into", "folder path to upload into, made if missing and the token has the folder scope")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(rest) != 1 {
 		return usagef("upload needs exactly one file, got %d", len(rest))
+	}
+	if err := where.check(); err != nil {
+		return err
 	}
 	src, err := os.Open(rest[0])
 	if err != nil {
@@ -43,13 +46,17 @@ func (a *app) upload(ctx context.Context, args []string) error {
 		return err
 	}
 	defer eng.Close()
+	folderID, err := a.folderID(ctx, eng, where, true)
+	if err != nil {
+		return err
+	}
 
 	meter := progress.New(a.Stderr, a.StderrIsTerminal, "upload "+storedName)
 	defer meter.Finish()
 	file, err := eng.Upload(ctx, src, info.Size(), ulnivo.UploadOptions{
 		Name:        storedName,
 		ContentType: contentType(storedName),
-		FolderID:    *folder,
+		FolderID:    folderID,
 		Progress:    func(p ulnivo.Progress) { meter.Update(p.BytesDone, p.BytesTotal) },
 	})
 	meter.Finish()
@@ -71,28 +78,35 @@ func contentType(name string) string {
 
 // get downloads one file, or every file of a folder, into a local folder. Running it again resumes.
 func (a *app) get(ctx context.Context, args []string) error {
-	fs := a.newFlags("get", "<file id> | --folder <folder id>  [-o <dir>]")
+	fs := a.newFlags("get", "<file id> | --folder <id> | --folder-path <a/b>  [-o <dir>]")
 	var out string
 	fs.StringVar(&out, "o", ".", "folder to save into")
 	fs.StringVar(&out, "output", ".", "same as -o")
-	folder := fs.String("folder", "", "download every file of this folder (\"root\" for the top level)")
+	where := addFolderFlags(fs, "download every file of this folder (\"root\" for the top level)", "download every file of the folder at this path, for example releases/desktop")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
+	if err := where.check(); err != nil {
+		return err
+	}
 	switch {
-	case *folder != "" && len(rest) > 0:
-		return usagef("give either a file id or --folder, not both")
-	case *folder == "" && len(rest) != 1:
-		return usagef("get needs one file id (see \"ulnivo ls\") or --folder <folder id>")
+	case where.set() && len(rest) > 0:
+		return usagef("give either a file id or a folder, not both")
+	case !where.set() && len(rest) != 1:
+		return usagef("get needs one file id (see \"ulnivo ls\"), --folder <id> or --folder-path <a/b>")
 	}
 	eng, err := a.connect(ctx)
 	if err != nil {
 		return err
 	}
 	defer eng.Close()
-	if *folder != "" {
-		return a.getFolder(ctx, eng, *folder, out)
+	if where.set() {
+		folderID, err := a.folderID(ctx, eng, where, false)
+		if err != nil {
+			return err
+		}
+		return a.getFolder(ctx, eng, folderID, out)
 	}
 	_, err = a.getOne(ctx, eng, rest[0], rest[0], out)
 	return err

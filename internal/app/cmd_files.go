@@ -47,8 +47,8 @@ func (a *app) limits(ctx context.Context, args []string) error {
 
 // ls lists files with their decrypted names.
 func (a *app) ls(ctx context.Context, args []string) error {
-	fs := a.newFlags("ls", "[--folder <folder id>|root]")
-	folder := fs.String("folder", "", "only files of this folder (\"root\" for the top level); default: all files")
+	fs := a.newFlags("ls", "[--folder <id>|root | --folder-path <a/b>]")
+	where := addFolderFlags(fs, "only files of this folder (\"root\" for the top level); default: all files", "only files of the folder at this path, for example releases/desktop")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -56,12 +56,19 @@ func (a *app) ls(ctx context.Context, args []string) error {
 	if len(rest) > 0 {
 		return usagef("ls takes no arguments, got %q (did you mean --folder?)", rest[0])
 	}
+	if err := where.check(); err != nil {
+		return err
+	}
 	eng, err := a.connect(ctx)
 	if err != nil {
 		return err
 	}
 	defer eng.Close()
-	files, err := eng.ListFiles(ctx, ulnivo.ListOptions{FolderID: *folder})
+	folderID, err := a.folderID(ctx, eng, where, false)
+	if err != nil {
+		return err
+	}
+	files, err := eng.ListFiles(ctx, ulnivo.ListOptions{FolderID: folderID})
 	if err != nil {
 		return err
 	}
