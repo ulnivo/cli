@@ -1,0 +1,90 @@
+# ulnivo (command-line tool)
+
+Command-line tool for [Ulnivo](https://github.com/ulnivo). With an API token it lists, uploads and downloads your files. It is a thin command layer over the [sdk-go](../sdk-go): all encryption, chunking, retries and resume happen in the SDK, on your device. The server only sees sealed bytes.
+
+> Ulnivo is a free service with no promises: limits and the API may change or stop. Keep your own copies of anything you cannot lose.
+
+## Install
+
+Download the binary for your system from the [Releases](https://github.com/ulnivo/cli/releases) page (Windows, Linux and macOS, amd64 and arm64), together with `checksums.txt`, and check it:
+
+```powershell
+(Get-FileHash .\ulnivo-v0.1.0-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()   # compare with checksums.txt
+```
+
+Or build it yourself. Requires Go 1.24 or newer:
+
+```
+go install github.com/ulnivo/cli@latest
+```
+
+The binary is then named `cli`; rename it to `ulnivo` (`ulnivo.exe` on Windows). Releases are built by the workflow in `.github/workflows/release.yml` when a `v*` tag is pushed.
+
+## Development
+
+The CLI imports [sdk-go](https://github.com/ulnivo/sdk-go). To work against a local checkout next to this folder, make a Go workspace (the `go.work` file is git-ignored):
+
+```
+go work init . ../sdk-go
+go build -o ulnivo.exe .
+go test ./...
+```
+
+## Sign in
+
+Make an API token on the website (Account menu, API tokens). A token has the form `ulnivo_pat_<authPart>.<unlockPart>`; use the `read` scope to list and download, and `upload` to upload.
+
+The token is never taken from a command-line argument, and no command prints it. Two ways to give it:
+
+- **Environment**: set `ULNIVO_BASE_URL` and `ULNIVO_TOKEN`. They override anything saved.
+- **Saved login**: `ulnivo login` checks the token against the server, then saves the server address and token in `config.json` in your user config folder (`%APPDATA%\ulnivo` on Windows; override with `ULNIVO_CONFIG_DIR`). On Windows the file's access list is reduced to your user only; on other systems it is mode 600 and a more open file is refused. If the file cannot be made private, nothing is saved.
+
+```powershell
+$env:ULNIVO_TOKEN = Read-Host "token"
+.\ulnivo.exe login --server https://your-ulnivo-server
+Remove-Item Env:ULNIVO_TOKEN
+```
+
+The server address must use `https`; plain `http` is accepted only for `localhost`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `ulnivo login [--server URL] [--token-stdin]` | Check the token and save the login. |
+| `ulnivo logout` | Delete the saved login. |
+| `ulnivo config` | Show the server and where the token comes from (never the token). |
+| `ulnivo limits` | Show what the server allows this token now: API state, chunk and file size, speed, allowance left. |
+| `ulnivo ls [--folder ID\|root]` | List files with decrypted names, sizes and folder ids. |
+| `ulnivo upload <file> [--name N] [--folder ID]` | Encrypt and upload a file (`put` also works). |
+| `ulnivo get <file id> [-o DIR]` | Download and decrypt a file into a folder (default: the current folder). |
+| `ulnivo get --folder ID [-o DIR]` | Download every file of a folder. |
+
+Progress goes to standard error: one redrawn line on a terminal (percent, bar, size, speed, time left), a line per 10 percent otherwise. Results go to standard output.
+
+### Resume
+
+`get` writes `<name>.ulnivo-part` and a small `.json` record next to it. If a download stops (Ctrl+C, network, restart), run the same command again and only the missing chunks are fetched. A finished file is never overwritten: a second download of the same name gets ` (1)`. With `--folder`, a file already in the folder with the same size is skipped, so rerunning continues where it stopped.
+
+### Exit codes
+
+0 success, 1 failure, 2 wrong command line.
+
+## Limits of this version
+
+- Folders have no names here: the SDK exposes files only. `ls` shows each file's folder id, which you can pass to `--folder`.
+- Uploads do not resume across restarts (SDK behavior). Downloads do.
+- Uploading a whole local folder is not included.
+- Personal drive only: organization files are not available to API tokens yet.
+
+## Test
+
+```
+go test ./...
+```
+
+The tests use a fake SDK engine and a temporary config folder; nothing contacts a real server.
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).

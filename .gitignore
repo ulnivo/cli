@@ -1,0 +1,25 @@
+# Build output and binaries
+dist/
+*.exe
+
+# Build scripts for local use (the release workflow builds the published binaries)
+scripts/build.ps1
+scripts/build.sh
+
+# Local settings and secrets
+.env
+.env.*
+config.json
+*.ulnivo-part
+*.ulnivo-part.json
+
+# Local development link to ../sdk-go
+go.work
+go.work.sum
+
+# Editor files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
