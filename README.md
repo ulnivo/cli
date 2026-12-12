@@ -1,4 +1,4 @@
-# ulnivo (command-line tool)
+# ulnivo (command-line tool) 
 
 Command-line tool for [Ulnivo](https://github.com/ulnivo). With an API token it lists, uploads and downloads your files. It is a thin command layer over the [sdk-go](../sdk-go): all encryption, chunking, retries and resume happen in the SDK, on your device. The server only sees sealed bytes.
 
