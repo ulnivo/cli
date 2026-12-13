@@ -2,6 +2,6 @@ module github.com/ulnivo/cli
 
 go 1.24.0
 
-require github.com/ulnivo/sdk-go v0.3.2
+require github.com/ulnivo/sdk-go v0.3.3
 
 require golang.org/x/text v0.34.0 // indirect
