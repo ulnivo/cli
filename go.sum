@@ -1,4 +1,4 @@
-github.com/ulnivo/sdk-go v0.1.3 h1:9oefclfIF87zh4aNmNV02RYItDsD36RjvgJ2SXKDXHU=
-github.com/ulnivo/sdk-go v0.1.3/go.mod h1:D0B6adjMxqGEzH8YGQ7mehzlUKQjzUed2fb9A4wpLIo=
+github.com/ulnivo/sdk-go v0.2.0 h1:/20fbuVNxav6YKVui6KkXaLXNqxV0BzglVWCqZBxWJc=
+github.com/ulnivo/sdk-go v0.2.0/go.mod h1:D0B6adjMxqGEzH8YGQ7mehzlUKQjzUed2fb9A4wpLIo=
 golang.org/x/text v0.34.0 h1:oL/Qq0Kdaqxa1KbNeMKwQq0reLCCaFtqu2eNuSeNHbk=
 golang.org/x/text v0.34.0/go.mod h1:homfLqTYRFyVYemLBFl5GgL/DWEiH5wcsQ5gSh1yziA=
