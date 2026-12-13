@@ -36,7 +36,7 @@ Make an API token on the website (Account menu, API tokens). A token has the for
 
 The token is never taken from a command-line argument, and no command prints it. Two ways to give it:
 
-- **Environment**: set `ULNIVO_BASE_URL` and `ULNIVO_TOKEN`. They override anything saved.
+- **Environment**: set `ULNIVO_BASE_URL` and `ULNIVO_TOKEN`, and `ULNIVO_DRIVE` for an organization drive. They override anything saved.
 - **Saved login**: `ulnivo login` checks the token against the server, then saves the server address and token in `config.json` in your user config folder (`%APPDATA%\ulnivo` on Windows; override with `ULNIVO_CONFIG_DIR`). On Windows the file's access list is reduced to your user only; on other systems it is mode 600 and a more open file is refused. If the file cannot be made private, nothing is saved.
 
 ```powershell
@@ -45,15 +45,18 @@ $env:ULNIVO_TOKEN = Read-Host "token"
 Remove-Item Env:ULNIVO_TOKEN
 ```
 
+**Organization drives.** Run `ulnivo drives` to see which drives your token can work in, by name. A token that can work in one drive uses it without any setting. If it can work in several, `ulnivo login` lists them and you choose one with `--drive "<name>"` (or `ULNIVO_DRIVE`); the name or the id both work. To work in an organization drive, make the token on the website with that organization chosen as its drive; a token with no drive list never gets an organization key. Folders are made where your role in the organization allows it. After the organization rotates its key (a member is removed) the token stops and you make a new one.
+
 The server address must use `https`; plain `http` is accepted only for `localhost`.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `ulnivo login [--server URL] [--token-stdin]` | Check the token and save the login. |
+| `ulnivo login [--server URL] [--drive NAME] [--token-stdin]` | Check the token and save the login (and the drive, if given). |
+| `ulnivo drives` | List the drives this token can work in, by name, with ids. |
 | `ulnivo logout` | Delete the saved login. |
-| `ulnivo config` | Show the server and where the token comes from (never the token). |
+| `ulnivo config` | Show the server, the drive and where the token comes from (never the token). |
 | `ulnivo limits` | Show what the server allows this token now: API state, chunk and file size, speed, allowance left. |
 | `ulnivo ls [--folder ID\|root \| --folder-path a/b]` | List files with decrypted names, sizes and folder ids. |
 | `ulnivo folders [--parent ID\|root \| --parent-path a/b \| --all]` | List folders with decrypted names (default: the top level). |

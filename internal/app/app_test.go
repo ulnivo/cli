@@ -20,6 +20,7 @@ const testToken = "ulnivo_pat_SECRETAUTHPART.SECRETUNLOCKPART"
 
 // fakeEngine records what the commands ask and answers from its fields.
 type fakeEngine struct {
+	drive    ulnivo.Drive
 	limits   ulnivo.Limits
 	files    map[string][]ulnivo.File // by folder id
 	listed   []string
@@ -77,6 +78,8 @@ func (f *fakeEngine) DownloadToFolder(_ context.Context, id, dir string, o ulniv
 
 func (f *fakeEngine) Close() { f.closed = true }
 
+func (f *fakeEngine) Drive() ulnivo.Drive { return f.drive }
+
 // harness runs commands against a fake engine and a temporary config folder.
 type harness struct {
 	t       *testing.T
@@ -85,6 +88,7 @@ type harness struct {
 	stdin   string
 	opened  []ulnivo.Config
 	openErr error
+	drives  []ulnivo.Drive
 	out     bytes.Buffer
 	errOut  bytes.Buffer
 }
@@ -110,7 +114,8 @@ func (h *harness) run(args ...string) int {
 			}
 			return h.eng, nil
 		},
-		Version: "test",
+		ListDrives: func(context.Context, ulnivo.Config) ([]ulnivo.Drive, error) { return h.drives, nil },
+		Version:    "test",
 	})
 }
 
@@ -574,5 +579,100 @@ func TestParseFolderPath(t *testing.T) {
 		if _, err := parseFolderPath(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestLoginSavesTheDriveAndEveryCommandUsesIt(t *testing.T) {
+	h := newHarness(t)
+	h.env["ULNIVO_TOKEN"] = testToken
+	const organization = "11111111-2222-4333-8444-555555555555"
+	h.eng.drive = ulnivo.Drive{ID: organization, Name: "Acme", Organization: true}
+	if code := h.run("login", "--server", "https://ulnivo.test", "--drive", organization); code != exitOK {
+		t.Fatalf("exit %d: %s", code, h.errOut.String())
+	}
+	if h.opened[0].DriveID != organization {
+		t.Errorf("login checked drive %q, want the organization", h.opened[0].DriveID)
+	}
+	if saved, _ := config.Load(h.env["ULNIVO_CONFIG_DIR"]); saved.Drive != organization {
+		t.Fatalf("saved %+v", saved)
+	}
+	delete(h.env, "ULNIVO_TOKEN")
+	h.signedIn()
+	if err := config.Save(h.env["ULNIVO_CONFIG_DIR"], config.Settings{Server: "https://ulnivo.test", Token: testToken, Drive: organization}); err != nil {
+		t.Fatal(err)
+	}
+	if code := h.run("ls"); code != exitOK {
+		t.Fatalf("ls: exit %d: %s", code, h.errOut.String())
+	}
+	if last := h.opened[len(h.opened)-1]; last.DriveID != organization {
+		t.Errorf("ls opened drive %q, want the saved organization", last.DriveID)
+	}
+	h.env["ULNIVO_DRIVE"] = "other"
+	if code := h.run("ls"); code != exitOK {
+		t.Fatalf("ls: exit %d", code)
+	}
+	if last := h.opened[len(h.opened)-1]; last.DriveID != "other" {
+		t.Errorf("the environment did not override: %q", last.DriveID)
+	}
+	if code := h.run("config"); code != exitOK || !strings.Contains(h.out.String(), "other") {
+		t.Errorf("config does not show the drive: %s", h.out.String())
+	}
+}
+
+func TestADriveErrorTellsWhatToDo(t *testing.T) {
+	h := newHarness(t)
+	h.signedIn()
+	h.openErr = fmt.Errorf("%w: a, b", ulnivo.ErrDriveRequired)
+	if code := h.run("ls"); code != exitError || !strings.Contains(h.errOut.String(), "login --drive") {
+		t.Errorf("exit %d, stderr %q", code, h.errOut.String())
+	}
+}
+
+func TestDrivesListsTheChoicesByNameAndMarksTheOneInUse(t *testing.T) {
+	h := newHarness(t)
+	h.signedIn()
+	h.drives = []ulnivo.Drive{{ID: "u-1", Name: "Personal drive"}, {ID: "o-1", Name: "Acme", Organization: true}}
+	if code := h.run("drives"); code != exitOK {
+		t.Fatalf("exit %d: %s", code, h.errOut.String())
+	}
+	out := h.out.String()
+	if !strings.Contains(out, "Personal drive") || !strings.Contains(out, "Acme") || !strings.Contains(out, "o-1") || !strings.Contains(out, "No drive is chosen") {
+		t.Errorf("drives output:\n%s", out)
+	}
+	h.env["ULNIVO_DRIVE"] = "acme"
+	if code := h.run("drives"); code != exitOK || !strings.Contains(h.out.String(), "* Acme") || strings.Contains(h.out.String(), "No drive is chosen") {
+		t.Errorf("a chosen drive is not marked:\n%s", h.out.String())
+	}
+	h.noToken()
+}
+
+func TestLoginWithSeveralDrivesListsThemAndSavesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.env["ULNIVO_TOKEN"] = testToken
+	h.drives = []ulnivo.Drive{{ID: "u-1", Name: "Personal drive"}, {ID: "o-1", Name: "Acme", Organization: true}}
+	h.openErr = fmt.Errorf("%w: Personal drive (u-1), Acme (o-1)", ulnivo.ErrDriveRequired)
+	if code := h.run("login", "--server", "https://ulnivo.test"); code != exitError {
+		t.Fatalf("exit %d, want %d", code, exitError)
+	}
+	if !strings.Contains(h.errOut.String(), "Acme") || !strings.Contains(h.errOut.String(), "login --drive") {
+		t.Errorf("the choices are not shown:\n%s", h.errOut.String())
+	}
+	if saved, _ := config.Load(h.env["ULNIVO_CONFIG_DIR"]); saved.Token != "" {
+		t.Errorf("saved %+v although no drive was chosen", saved)
+	}
+}
+
+func TestLoginByNameSavesTheIdAndPrintsTheDrive(t *testing.T) {
+	h := newHarness(t)
+	h.env["ULNIVO_TOKEN"] = testToken
+	h.eng.drive = ulnivo.Drive{ID: "o-1", Name: "Acme", Organization: true}
+	if code := h.run("login", "--server", "https://ulnivo.test", "--drive", "acme"); code != exitOK {
+		t.Fatalf("exit %d: %s", code, h.errOut.String())
+	}
+	if h.opened[0].DriveID != "acme" || !strings.Contains(h.out.String(), "Drive: Acme (o-1)") {
+		t.Errorf("sign-in %+v, output %q", h.opened, h.out.String())
+	}
+	if saved, _ := config.Load(h.env["ULNIVO_CONFIG_DIR"]); saved.Drive != "o-1" {
+		t.Errorf("saved %+v, want the drive id", saved)
 	}
 }

@@ -20,6 +20,14 @@ func (a *app) describe(err error) string {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timed out: " + msg
 	}
+	switch {
+	case errors.Is(err, ulnivo.ErrDriveRequired):
+		return msg + " (see \"ulnivo drives\", then choose one with \"ulnivo login --drive <name>\" or " + envDrive + ")"
+	case errors.Is(err, ulnivo.ErrNoDrive):
+		return msg
+	case errors.Is(err, ulnivo.ErrDriveNotAllowed):
+		return msg + " (see \"ulnivo drives\" for the drives this token can use, or make a token on the website that names this drive)"
+	}
 	switch ulnivo.ErrorCode(err) {
 	case "invalid_api_token", "missing_token", "invalid_token":
 		return msg + " (check the token with \"ulnivo login\")"

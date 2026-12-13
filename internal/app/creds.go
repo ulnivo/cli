@@ -15,6 +15,7 @@ import (
 const (
 	envServer = "ULNIVO_BASE_URL"
 	envToken  = "ULNIVO_TOKEN"
+	envDrive  = "ULNIVO_DRIVE"
 
 	openTimeout = 60 * time.Second
 )
@@ -23,6 +24,8 @@ const (
 type credentials struct {
 	server, token string
 	tokenFrom     string
+	// drive is the organization (or personal) drive to work in; empty lets the token decide.
+	drive string
 }
 
 // resolve takes the server and token from the environment first, then from the saved config.
@@ -35,12 +38,15 @@ func (a *app) resolve() (credentials, error) {
 	if err != nil {
 		return credentials{}, err
 	}
-	c := credentials{server: saved.Server, token: saved.Token}
+	c := credentials{server: saved.Server, token: saved.Token, drive: saved.Drive}
 	if c.token != "" {
 		c.tokenFrom = "config file " + config.Path(dir)
 	}
 	if v := a.getenv(envServer); v != "" {
 		c.server = v
+	}
+	if v := a.getenv(envDrive); v != "" {
+		c.drive = v
 	}
 	if v := a.getenv(envToken); v != "" {
 		c.token, c.tokenFrom = v, "environment variable "+envToken
@@ -84,17 +90,17 @@ func (a *app) connect(ctx context.Context) (Engine, error) {
 	if err := c.require(); err != nil {
 		return nil, err
 	}
-	return a.signIn(ctx, c.server, c.token)
+	return a.signIn(ctx, c.server, c.token, c.drive)
 }
 
-func (a *app) signIn(ctx context.Context, server, token string) (Engine, error) {
+func (a *app) signIn(ctx context.Context, server, token, drive string) (Engine, error) {
 	open := a.Open
 	if open == nil {
 		open = DefaultOpen
 	}
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
-	eng, err := open(ctx, ulnivo.Config{BaseURL: server, Token: token, UserAgent: "ulnivo-cli/" + a.Version})
+	eng, err := open(ctx, ulnivo.Config{BaseURL: server, Token: token, DriveID: drive, UserAgent: "ulnivo-cli/" + a.Version})
 	if err != nil {
 		return nil, fmt.Errorf("signing in: %w", a.scrub(err, token))
 	}

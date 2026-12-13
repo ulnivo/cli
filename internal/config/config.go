@@ -16,6 +16,8 @@ const fileName = "config.json"
 type Settings struct {
 	Server string `json:"server"`
 	Token  string `json:"token,omitempty"`
+	// Drive is the drive to work in: an organization id, or the user's own id; empty lets the token decide.
+	Drive string `json:"drive,omitempty"`
 }
 
 // Dir is the config folder: ULNIVO_CONFIG_DIR, else "ulnivo" in the user's config folder.

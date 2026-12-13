@@ -20,6 +20,7 @@ func main() {
 		Stderr:           os.Stderr,
 		Getenv:           os.Getenv,
 		Open:             app.DefaultOpen,
+		ListDrives:       app.DefaultListDrives,
 		StderrIsTerminal: isTerminal(os.Stderr),
 		Version:          version,
 	})

@@ -22,6 +22,8 @@ type Engine interface {
 	ResolveFolder(ctx context.Context, names []string, opts ulnivo.FolderPathOptions) (ulnivo.FolderPath, error)
 	Upload(ctx context.Context, src io.ReaderAt, size int64, opts ulnivo.UploadOptions) (ulnivo.File, error)
 	DownloadToFolder(ctx context.Context, fileID, dir string, opts ulnivo.FolderDownloadOptions) (string, ulnivo.File, error)
+	// Drive is the drive the engine works in.
+	Drive() ulnivo.Drive
 	Close()
 }
 
@@ -33,6 +35,8 @@ type Deps struct {
 	Getenv func(string) string
 	// Open signs in to the server with a token.
 	Open func(ctx context.Context, cfg ulnivo.Config) (Engine, error)
+	// ListDrives asks which drives a token can work in; nil uses the SDK.
+	ListDrives func(ctx context.Context, cfg ulnivo.Config) ([]ulnivo.Drive, error)
 	// StderrIsTerminal says whether progress may redraw one line.
 	StderrIsTerminal bool
 	Version          string
@@ -41,6 +45,11 @@ type Deps struct {
 // DefaultOpen opens the real SDK engine.
 func DefaultOpen(ctx context.Context, cfg ulnivo.Config) (Engine, error) {
 	return ulnivo.Open(ctx, cfg)
+}
+
+// DefaultListDrives asks the real server which drives a token can work in.
+func DefaultListDrives(ctx context.Context, cfg ulnivo.Config) ([]ulnivo.Drive, error) {
+	return ulnivo.ListDrives(ctx, cfg)
 }
 
 // Exit codes.
@@ -69,6 +78,7 @@ func Run(ctx context.Context, args []string, d Deps) int {
 		{"login", nil, "save the server address and API token", (*app).login},
 		{"logout", nil, "forget the saved token", (*app).logout},
 		{"config", nil, "show where the settings come from (never the token)", (*app).showConfig},
+		{"drives", nil, "list the drives this token can work in", (*app).drives},
 		{"limits", nil, "show what the server currently allows this token", (*app).limits},
 		{"ls", []string{"list"}, "list files with their decrypted names", (*app).ls},
 		{"folders", nil, "list folders with their decrypted names", (*app).folders},
@@ -132,6 +142,7 @@ func (a *app) usage(w io.Writer) {
 	b.WriteString("\nEnvironment:\n")
 	b.WriteString("  ULNIVO_BASE_URL  server address (overrides the saved one)\n")
 	b.WriteString("  ULNIVO_TOKEN     API token (overrides the saved one)\n")
+	b.WriteString("  ULNIVO_DRIVE     drive to work in, by name or id (overrides the saved one)\n")
 	b.WriteString("\nRun \"ulnivo <command> -h\" for the options of a command.\n")
 	fmt.Fprint(w, b.String())
 }
