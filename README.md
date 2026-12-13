@@ -45,7 +45,7 @@ $env:ULNIVO_TOKEN = Read-Host "token"
 Remove-Item Env:ULNIVO_TOKEN
 ```
 
-**Organization drives.** Run `ulnivo drives` to see which drives your token can work in, by name. A token that can work in one drive uses it without any setting. If it can work in several, `ulnivo login` lists them and you choose one with `--drive "<name>"` (or `ULNIVO_DRIVE`); the name or the id both work. To work in an organization drive, make the token on the website with that organization chosen as its drive; a token with no drive list never gets an organization key. Folders are made where your role in the organization allows it. After the organization rotates its key (a member is removed) the token stops and you make a new one.
+**Organization drives.** A token that is limited to one drive uses that drive without any setting. A token that names several drives needs `--drive <id>` at login (or `ULNIVO_DRIVE`). To work in an organization drive, make the token on the website with that organization chosen as its drive; a token with no drive list never gets an organization key. Folders are made where your role in the organization allows it. After the organization rotates its key (a member is removed) the token stops and you make a new one.
 
 The server address must use `https`; plain `http` is accepted only for `localhost`.
 
@@ -53,10 +53,9 @@ The server address must use `https`; plain `http` is accepted only for `localhos
 
 | Command | What it does |
 | --- | --- |
-| `ulnivo login [--server URL] [--drive NAME] [--token-stdin]` | Check the token and save the login (and the drive, if given). |
-| `ulnivo drives` | List the drives this token can work in, by name, with ids. |
+| `ulnivo login [--server URL] [--token-stdin]` | Check the token and save the login. |
 | `ulnivo logout` | Delete the saved login. |
-| `ulnivo config` | Show the server, the drive and where the token comes from (never the token). |
+| `ulnivo config` | Show the server and where the token comes from (never the token). |
 | `ulnivo limits` | Show what the server allows this token now: API state, chunk and file size, speed, allowance left. |
 | `ulnivo ls [--folder ID\|root \| --folder-path a/b]` | List files with decrypted names, sizes and folder ids. |
 | `ulnivo folders [--parent ID\|root \| --parent-path a/b \| --all]` | List folders with decrypted names (default: the top level). |
