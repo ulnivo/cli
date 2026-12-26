@@ -23,6 +23,8 @@ func (a *app) describe(err error) string {
 	switch {
 	case errors.Is(err, ulnivo.ErrDriveRequired):
 		return msg + " (see \"ulnivo drives\", then choose one with \"ulnivo login --drive <name>\" or " + envDrive + ")"
+	case errors.Is(err, ulnivo.ErrServerTooOld):
+		return msg + " (the server must be updated to the same version as this tool; ask whoever runs it)"
 	case errors.Is(err, ulnivo.ErrNoDrive):
 		return msg
 	case errors.Is(err, ulnivo.ErrDriveNotAllowed):
