@@ -12,7 +12,7 @@ Download the binary for your system from the [Releases](https://github.com/ulniv
 (Get-FileHash .\ulnivo-v0.1.0-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()   # compare with checksums.txt
 ```
 
-Or build it yourself. Requires Go 1.24 or newer:
+Or build it yourself. Requires Go 1.25 or newer:
 
 ```
 go install github.com/ulnivo/cli@latest
